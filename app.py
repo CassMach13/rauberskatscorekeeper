@@ -1,5 +1,6 @@
 import os
 import json
+from datetime import datetime, timezone
 import firebase_admin
 from firebase_admin import credentials, firestore
 from flask import Flask, request, jsonify
@@ -90,6 +91,8 @@ def start_game():
         "awaiting_ramsch_decision": False,
         "ramsch_candidates": [],
         "last_was_bonus": False,
+        "finished": False,
+        "finished_at": None,
     }
 
     # Adiciona o novo documento de partida ao Firestore
@@ -150,6 +153,21 @@ def undo(game_id):
             return jsonify({"error": "Não há jogadas para desfazer."}), 400
     except ValueError as e:
         return jsonify({"error": str(e)}), 404
+    except Exception as e:
+        return jsonify({"error": f"Erro interno: {str(e)}"}), 500
+
+@app.route('/api/game/<game_id>/finish', methods=['POST'])
+def finish(game_id):
+    """
+    Registra que a partida terminou. Uma nova jogada ou "desfazer" a reabre.
+    Retorna: estado final do jogo.
+    """
+    try:
+        game_ref = db.collection('partidas').document(game_id)
+        if not game_ref.get().exists:
+            return jsonify({"error": "Partida não encontrada."}), 404
+        game_ref.update({"finished": True, "finished_at": datetime.now(timezone.utc)})
+        return jsonify(game_ref.get().to_dict()), 200
     except Exception as e:
         return jsonify({"error": f"Erro interno: {str(e)}"}), 500
 

@@ -319,11 +319,12 @@ async function endGame() {
     if (!confirm('Finalizar o jogo?')) return;
 
     try {
-        const response = await fetch(`${API_URL}/api/game/${currentGameId}`);
+        const response = await fetch(`${API_URL}/api/game/${currentGameId}/finish`, { method: 'POST' });
         const finalState = await response.json();
 
         if (!response.ok) throw new Error(finalState.error);
 
+        currentGameState = finalState;
         rememberGame(finalState, { ended: true });
 
         document.body.classList.remove('game-active'); // Disable fixed layout
@@ -399,16 +400,15 @@ function saveRecentGames(list) {
 
 function rememberGame(gameState, extra = {}) {
     if (!currentGameId || !gameState) return;
-    const config = gameState.game_config || {};
     const list = loadRecentGames().filter(g => g.id !== currentGameId);
     list.unshift({
         id: currentGameId,
         players: gameState.player_names || [],
         scores: gameState.scores || {},
         plays: (gameState.game_history || []).length,
-        date: gameState.date || config.date || '',
-        venue: gameState.venue || config.venue || '',
-        table: gameState.table || config.table || '',
+        date: gameState.date || '',
+        venue: gameState.venue || '',
+        table: gameState.table || '',
         updated_at: Date.now(),
         ...extra
     });
@@ -518,7 +518,7 @@ async function fetchAndRenderGameState(gameId) {
 function renderGameState(gameState) {
     currentGameState = gameState; // Update global state reference
     console.log("Rendering state:", gameState);
-    rememberGame(gameState, { ended: false });
+    rememberGame(gameState, { ended: Boolean(gameState.finished) });
     document.body.classList.add('game-active'); // Enable fixed layout
     setupScreen.style.display = 'none';
     endScreen.style.display = 'none';
@@ -849,7 +849,7 @@ function generateHTMLReportWrapper() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
 
-    const config = currentGameState.game_config || {};
+    const config = currentGameState; // data, sede, mesa e horários ficam salvos na partida
 
     // Helper to safe string for filename (Allow dots now)
     const safeStr = (str) => (str || '').toString().trim().replace(/[^a-zA-Z0-9\- \.]/g, '').replace(/\s+/g, ' ');
@@ -1018,7 +1018,7 @@ function generateHTMLReport(gameState) {
     tableHeaders += '<th>Spiel</th>';
 
     // 5. Config Details
-    const config = gameState.game_config || {};
+    const config = gameState;
     const date = config.date || new Date().toLocaleDateString('pt-BR');
 
     const detailsHtml = `

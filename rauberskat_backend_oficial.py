@@ -60,14 +60,26 @@ class RauberskatScorekeeper:
         self.ramsch_candidates = game_data.get("ramsch_candidates", [])
         self.last_was_bonus = game_data.get("last_was_bonus", False)
 
+        # Partidas antigas guardavam uma cópia do histórico inteiro em cada estado,
+        # o que estourava o limite de 1 MB do Firestore em jogos longos.
+        for state in self.previous_states:
+            if "game_history" in state:
+                state["history_length"] = len(state.pop("game_history"))
+
     def _save_state(self):
-        """Salva o estado atual da instância da classe de volta no Firestore."""
+        """
+        Salva o estado do jogo no Firestore.
+        Usa update() para manter os campos que esta classe não conhece (data, sede, mesa, horários).
+        """
         current_state = self.__dict__.copy()
         # Remove atributos que não devem ser serializados (referência ao DB)
         del current_state['db']
         del current_state['game_ref']
         del current_state['base_scores'] # É constante, não precisa salvar
-        self.game_ref.set(current_state)
+        # Qualquer mudança no jogo reabre uma partida que já tinha sido finalizada
+        current_state['finished'] = False
+        current_state['finished_at'] = None
+        self.game_ref.update(current_state)
 
     @staticmethod
     def iniciar_jogo(db, nome_jogadores):
@@ -109,7 +121,8 @@ class RauberskatScorekeeper:
             "dealer_turns_count": self.dealer_turns_count.copy(),
             "bonus_turns": getattr(self, "bonus_turns", 0),
             "last_was_bonus": getattr(self, "last_was_bonus", False),
-            "game_history": self.game_history.copy(),  # Salva histórico            
+            # Só o tamanho: o histórico apenas cresce, então basta cortá-lo ao desfazer
+            "history_length": len(self.game_history),
         }
         self.previous_states.append(state)
 
@@ -135,7 +148,7 @@ class RauberskatScorekeeper:
         self.dealer_turns_count = last_state.get("dealer_turns_count", {})
         self.bonus_turns = last_state.get("bonus_turns", 0)
         self.last_was_bonus = last_state.get("last_was_bonus", False)
-        self.game_history = last_state.get("game_history", [])  # Restaura histórico
+        self.game_history = self.game_history[:last_state["history_length"]]
 
         print("↩️  JOGO DESFEITO! Estado anterior restaurado.")
         self.display_scoreboard() # Mostra placar após desfazer
