@@ -5,6 +5,8 @@
 const API_URL = '';
 let currentGameId = null;
 let currentGameState = null; // Store latest state for export
+let partidaPendente = { corpo: null, id: null }; // Mesmo pedido de início repetido usa o mesmo id
+let jogadaPendente = null; // Id da jogada enviada cuja resposta ainda não chegou
 
 // DOM Elements
 const startGameBtn = document.getElementById('start-game-btn');
@@ -147,6 +149,36 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 
 
+// --- Conversa com o servidor ---
+
+const SEM_RESPOSTA = 'Não deu para falar com o servidor. Confira a internet e toque de novo: nada será contado em dobro.';
+
+function novoId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Com `corpo` envia (POST); sem ele, só consulta. Em caso de erro, `status` só existe se o servidor recusou. */
+async function chamar(caminho, corpo) {
+    const opcoes = corpo && {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(corpo)
+    };
+    let response, dados;
+    try {
+        response = await fetch(`${API_URL}${caminho}`, opcoes);
+        dados = await response.json();
+    } catch (e) {
+        console.error('Sem resposta:', caminho, e);
+        throw new Error(SEM_RESPOSTA);
+    }
+    if (response.ok) return dados;
+    console.error('Recusado:', caminho, response.status, dados);
+    if (response.status >= 500) throw new Error(SEM_RESPOSTA);
+    throw Object.assign(new Error(dados.error || 'O servidor recusou o pedido.'), { status: response.status });
+}
+
+
 // --- Actions ---
 
 async function startGame() {
@@ -183,42 +215,23 @@ async function startGame() {
         return;
     }
 
+    const corpo = JSON.stringify(gameDetails);
+    if (partidaPendente.corpo !== corpo) partidaPendente = { corpo, id: novoId() };
+
+    startGameBtn.disabled = true; // dois toques não podem criar duas partidas
     try {
-        const response = await fetch(`${API_URL}/api/start_game`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(gameDetails)
-        });
+        const { game_id } = await chamar('/api/start_game', { ...gameDetails, partida_id: partidaPendente.id });
+        currentGameId = game_id;
 
-        // Check if response is JSON
-        const contentType = response.headers.get("content-type");
-        if (!contentType || !contentType.includes("application/json")) {
-            console.error("Expected JSON but got:", contentType);
-            // Read text to debug (optional, but helpful)
-            const text = await response.text();
-            console.error("Response body:", text.substring(0, 100)); // Log first 100 chars
-            throw new Error("O servidor não respondeu corretamente (possível erro 404). Verifique se o backend está rodando.");
-        }
+        // Persistence: Update URL without reload
+        const newUrl = `${window.location.pathname}?game_id=${currentGameId}`;
+        window.history.pushState({ path: newUrl }, '', newUrl);
 
-        const result = await response.json();
-
-        if (response.ok) {
-            currentGameId = result.game_id;
-            console.log("Game started, ID:", currentGameId);
-
-            // Persistence: Update URL without reload
-            const newUrl = `${window.location.pathname}?game_id=${currentGameId}`;
-            window.history.pushState({ path: newUrl }, '', newUrl);
-
-            await fetchAndRenderGameState(currentGameId);
-        } else {
-            console.error("Error starting game:", result.error);
-            showMessage(result.error || 'Erro ao criar jogo.', 'error');
-        }
+        await fetchAndRenderGameState(currentGameId);
     } catch (error) {
-        console.error("Network error:", error);
-        // Show specific message if it's the custom error we threw
-        showMessage(error.message || 'Erro de conexão com o servidor.', 'error');
+        showMessage(error.message, 'error');
+    } finally {
+        startGameBtn.disabled = false;
     }
 }
 
@@ -268,28 +281,20 @@ async function calculateScore() {
         return;
     }
 
+    const reenvio = jogadaPendente !== null;
+    jogadaPendente = jogadaPendente || novoId();
+    dados.jogada_id = jogadaPendente;
+
     try {
-        const response = await fetch(`${API_URL}/api/game/${currentGameId}/calculate`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(dados)
-        });
+        const estado = await chamar(`/api/game/${currentGameId}/calculate`, dados);
+        renderGameState(estado);
 
-        const contentType = response.headers.get("content-type");
-        if (!contentType || !contentType.includes("application/json")) {
-            throw new Error("Erro de comunicação com o servidor (404/500).");
-        }
-
-        const updatedGameState = await response.json();
-
-        if (response.ok) {
-            renderGameState(updatedGameState);
-        } else {
-            console.error("Calculation error:", updatedGameState.error);
-            showMessage(updatedGameState.error || 'Erro ao calcular.', 'error');
+        const gravada = estado.game_history.find(j => j.jogada_id === dados.jogada_id) || {};
+        const mudou = Object.keys(dados).some(campo => JSON.stringify(gravada[campo]) !== JSON.stringify(dados[campo]));
+        if (reenvio && mudou) {
+            showMessage('A jogada anterior já estava gravada e é ela que está no placar. Para trocar, use "Desfazer Último".', 'error');
         }
     } catch (error) {
-        console.error("Network error:", error);
         showMessage(error.message, 'error');
     } finally {
         // Re-enable button
@@ -301,17 +306,18 @@ async function calculateScore() {
 async function undoLastMove() {
     if (!confirm('Desfazer a última jogada?')) return;
 
+    undoBtn.disabled = true;
     try {
-        const response = await fetch(`${API_URL}/api/game/${currentGameId}/undo`, { method: 'POST' });
-        const result = await response.json();
-        if (response.ok) {
-            renderGameState(result);
-            showMessage('Jogada desfeita!', 'success');
-        } else {
-            showMessage(result.error, 'error');
-        }
+        // A quantidade que está na tela impede que um segundo toque desfaça outra jogada
+        const jogadas = currentGameState.game_history.length;
+        const estado = await chamar(`/api/game/${currentGameId}/undo`, { jogadas });
+        renderGameState(estado);
+        if (estado.game_history.length < jogadas) showMessage('Jogada desfeita!', 'success');
+        else showMessage('O placar mudou em outro aparelho e foi atualizado aqui. Nada foi desfeito.', 'error');
     } catch (e) {
         showMessage(e.message, 'error');
+    } finally {
+        undoBtn.disabled = false;
     }
 }
 
@@ -319,10 +325,7 @@ async function endGame() {
     if (!confirm('Finalizar o jogo?')) return;
 
     try {
-        const response = await fetch(`${API_URL}/api/game/${currentGameId}/finish`, { method: 'POST' });
-        const finalState = await response.json();
-
-        if (!response.ok) throw new Error(finalState.error);
+        const finalState = await chamar(`/api/game/${currentGameId}/finish`, {});
 
         currentGameState = finalState;
         rememberGame(finalState, { ended: true });
@@ -422,12 +425,7 @@ function forgetGame(gameId) {
 async function openGame(gameId, { push = true } = {}) {
     if (!gameId) return;
     try {
-        const res = await fetch(`${API_URL}/api/game/${gameId}`);
-        const data = await res.json();
-        if (!res.ok) {
-            if (res.status === 404) forgetGame(gameId);
-            throw new Error(data.error || 'Partida não encontrada.');
-        }
+        const data = await chamar(`/api/game/${gameId}`);
 
         currentGameId = gameId;
         if (push) {
@@ -438,6 +436,7 @@ async function openGame(gameId, { push = true } = {}) {
         renderGameState(data);
         window.scrollTo(0, 0);
     } catch (e) {
+        if (e.status === 404) forgetGame(gameId);
         closeRecentGamesModal();
         showMessage(e.message || 'Erro ao carregar a partida.', 'error');
     }
@@ -506,10 +505,7 @@ function closeRecentGamesModal() {
 
 async function fetchAndRenderGameState(gameId) {
     try {
-        const res = await fetch(`${API_URL}/api/game/${gameId}`);
-        const data = await res.json();
-        if (res.ok) renderGameState(data);
-        else showMessage(data.error, 'error');
+        renderGameState(await chamar(`/api/game/${gameId}`));
     } catch (e) {
         showMessage(e.message, 'error');
     }
@@ -517,6 +513,7 @@ async function fetchAndRenderGameState(gameId) {
 
 function renderGameState(gameState) {
     currentGameState = gameState; // Update global state reference
+    jogadaPendente = null; // A tela mostra o que está gravado: a próxima jogada é outra
     console.log("Rendering state:", gameState);
     rememberGame(gameState, { ended: Boolean(gameState.finished) });
     document.body.classList.add('game-active'); // Enable fixed layout
@@ -729,11 +726,10 @@ function renderLastPlayLog(play) {
     // Correct Lost Logic (Hand/Grand Hand = x-1, otherwise x-2)
     if (play.perdeu) {
         let isHand = play.hand || (play.jogo && play.jogo.toLowerCase().includes('grand hand'));
-        console.log("Checking Lost Logic:", { game: play.jogo, isHand: isHand, hardHand: play.hand });
         if (isHand) {
-            html += item(true, '❌', `PERDEU (fator x1) [DBG: Game='${play.jogo}' Hand=${play.hand}]`);
+            html += item(true, '❌', `PERDEU (fator x1)`);
         } else {
-            html += item(true, '❌', `PERDEU (fator x2) [DBG: Game='${play.jogo}' Hand=${play.hand}]`);
+            html += item(true, '❌', `PERDEU (fator x2)`);
         }
     }
 
@@ -817,11 +813,14 @@ function updateFormVisibility() {
     }
 }
 
+let messageTimer = null;
+
 function showMessage(msg, type) {
     messageDiv.textContent = msg;
     messageDiv.className = type; // 'error' or 'success'
     messageDiv.style.display = 'block';
-    setTimeout(() => messageDiv.style.display = 'none', 5000);
+    clearTimeout(messageTimer);
+    messageTimer = setTimeout(() => messageDiv.style.display = 'none', type === 'error' ? 9000 : 4000);
 }
 
 // Helpers
@@ -834,12 +833,25 @@ function togglePlayer4() {
 function updateTiePlayerDropdown(selectedPlayer) {
     const tieSelect = document.getElementById('combo-jogador-empate');
     tieSelect.innerHTML = '';
-    const allOptions = document.getElementById('combo-jogador').options;
-    for (let opt of allOptions) {
+    tieSelect.add(new Option('Selecione...', ''));
+    for (const { value } of comboJogador.options) {
+        if (value && value !== selectedPlayer) tieSelect.add(new Option(value, value));
     }
 }
 
 // --- Export Logic ---
+
+// O término fica em 00:00 quando ninguém preenche; nesse caso vale a hora em que a partida foi
+// finalizada, desde que tenha sido na própria noite (até o meio-dia seguinte).
+function horaDoTermino(estado) {
+    const informado = estado.end_time;
+    if (informado && informado !== '00:00') return informado;
+    const fim = new Date(estado.finished_at || NaN);
+    const [dia, mes, ano] = (estado.date || '').split('/').map(Number);
+    const horas = (fim - new Date(ano, mes - 1, dia)) / 3600000;
+    if (horas >= 0 && horas < 36) return fim.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return informado || '-';
+}
 
 // Wrapper to call from the main listener
 function generateHTMLReportWrapper() {
@@ -871,8 +883,7 @@ function generateHTMLReportWrapper() {
     const formatTime = (t) => safeStr(t).replace(':', '').replace('h', '');
 
     const startVal = formatTime(config.start_time || document.getElementById('start-time')?.value || '00:00');
-    // End Time: Use Input value! Fallback to 0000 if empty.
-    const endVal = formatTime(config.end_time || document.getElementById('end-time')?.value || '00:00');
+    const endVal = formatTime(horaDoTermino(config));
 
     // Format: Resultado_Skat_08.12.2025_Sede_Perzl_Mesa 1_Inicio_1737_Termino_0000.html
     a.download = `Resultado_Skat_${dateVal}_Sede_${venueVal}_${tableVal}_Inicio_${startVal}_Termino_${endVal}.html`;
@@ -900,10 +911,9 @@ function generateHTMLReport(gameState) {
         // --- Summary Table Row ---
         const points = play.result.points;
         const scorer = play.jogador;
+        const empatou = play.jogo === 'ramsch' && play.houve_empate ? play.empates : null;
         cumulative[scorer] += points;
-        if (play.jogo === 'ramsch' && play.houve_empate && play.empates) {
-            cumulative[play.empates] += points;
-        }
+        if (empatou) cumulative[empatou] += points;
 
         let cells = `<td>${idx + 1}</td>`;
         gameState.player_names.forEach(name => {
@@ -911,8 +921,9 @@ function generateHTMLReport(gameState) {
             const scoreClass = score > 0 ? 'positive-score' : (score < 0 ? 'negative-score' : '');
 
             // Use subtle dark mode highlight instead of bright yellow
-            const style = (name === scorer) ? 'background-color: rgba(255, 255, 255, 0.1);' : '';
-            const bold = (name === scorer) ? 'font-weight:bold;' : '';
+            const pontuou = name === scorer || name === empatou;
+            const style = pontuou ? 'background-color: rgba(255, 255, 255, 0.1);' : '';
+            const bold = pontuou ? 'font-weight:bold;' : '';
 
             cells += `<td style="${style} ${bold}" class="${scoreClass}">${score}</td>`;
         });
@@ -927,6 +938,7 @@ function generateHTMLReport(gameState) {
 
         // --- Details History Block ---
         let details = `Resultado da Última Jogada:<br>Jogador: ${play.jogador}<br>Jogo: ${play.jogo.toUpperCase()}<br>`;
+        if (empatou) details += `Empatou com: ${empatou} (os dois levam os mesmos pontos)<br>`;
         if (play.com_sem) details += `Com/Sem: ${play.com_sem}<br>`;
 
         if (play.hand) details += `Hand (+1)<br>`;
@@ -947,9 +959,9 @@ function generateHTMLReport(gameState) {
         if (play.perdeu) {
             let isHand = play.hand || (play.jogo && play.jogo.toLowerCase().includes('grand hand'));
             if (isHand) {
-                details += `PERDEU (fator x1) [DBG: '${play.jogo}' H=${play.hand}]<br>`;
+                details += `PERDEU (fator x1)<br>`;
             } else {
-                details += `PERDEU (fator x2) [DBG: '${play.jogo}' H=${play.hand}]<br>`;
+                details += `PERDEU (fator x2)<br>`;
             }
         }
 
@@ -1026,7 +1038,7 @@ function generateHTMLReport(gameState) {
         <div><strong>Nome da Mesa:</strong> ${config.table || document.getElementById('game-table')?.value || '-'}</div>
         <div><strong>Sede:</strong> ${config.venue || document.getElementById('game-venue')?.value || '-'}</div>
         <div><strong>Início:</strong> ${config.start_time || document.getElementById('start-time')?.value || '-'}</div>
-        <div><strong>Término:</strong> ${config.end_time || new Date().toLocaleTimeString('pt-BR')}</div>
+        <div><strong>Término:</strong> ${horaDoTermino(config)}</div>
     `;
 
     return `
@@ -1111,6 +1123,7 @@ function populateDropdowns(gameState) {
     activePlayers.forEach(name => {
         comboJogador.add(new Option(name, name));
     });
+    updateTiePlayerDropdown('');
 
     // Games
     const bockGames = ["", "ouros", "copas", "espadas", "paus", "null", "grand", "null revolution", "durchmarsch", "ramsch"];
@@ -1130,25 +1143,14 @@ async function handleRamschDecision(gameState) {
         const names = gameState.ramsch_candidates.join(' e ');
         const accept = confirm(`${names}: Deseja nova rodada de Ramsch?`);
 
-        if (accept) {
-            // Atomic Group Decision: Send one request for everyone
-            await fetch(`${API_URL}/api/game/${currentGameId}/decide_ramsch`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    jogador: 'todos',
-                    deseja_nova_rodada: true,
-                    decisao_em_grupo: true
-                })
-            });
-        } else {
-            // Reject (just need to send one No to cancel the whole thing)
-            await fetch(`${API_URL}/api/game/${currentGameId}/decide_ramsch`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ jogador: gameState.ramsch_candidates[0], deseja_nova_rodada: false })
-            });
+        // Aceitar vale para todos de uma vez; uma recusa basta para voltar ao Bock
+        const decisao = accept
+            ? { jogador: 'todos', deseja_nova_rodada: true, decisao_em_grupo: true }
+            : { jogador: gameState.ramsch_candidates[0], deseja_nova_rodada: false };
+        try {
+            renderGameState(await chamar(`/api/game/${currentGameId}/decide_ramsch`, decisao));
+        } catch (e) {
+            if (confirm(`${e.message}\n\nPerguntar de novo?`)) handleRamschDecision(gameState);
         }
-        fetchAndRenderGameState(currentGameId); // Refresh after all votes
     }
 }

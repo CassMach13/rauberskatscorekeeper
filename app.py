@@ -1,11 +1,12 @@
 import os
+import re
 import json
 from datetime import datetime, timezone
 import firebase_admin
 from firebase_admin import credentials, firestore
 from flask import Flask, request, jsonify
 from folhas_api import criar_rotas
-from rauberskat_backend_oficial import RauberskatScorekeeper
+from rauberskat_backend_oficial import JogadaInvalida, RauberskatScorekeeper
 from flask_cors import CORS
 
 # --- Inicialização do Firebase ---
@@ -56,18 +57,31 @@ app.register_blueprint(criar_rotas(lambda: db))
 # --- Rotas da API ---
 # A rota '/' (index) foi removida pois o Vercel servirá o index.html da pasta public automaticamente.
 
+PARTIDA_ID = re.compile(r"[A-Za-z0-9-]{16,64}")
+
 @app.route('/api/start_game', methods=['POST'])
 def start_game():
     """
     Cria uma nova partida no Firestore.
     Recebe: {"player_names": ["Nome1", ...], "date": "...", "venue": "...", ...}
+    "partida_id" é opcional: repetir o pedido com o mesmo valor não cria outra partida.
     Retorna: {"game_id": "ID_DA_NOVA_PARTIDA"}
     """
     data = request.get_json()
     player_names = data.get('player_names')
 
-    if not player_names or len(player_names) not in [3, 4]:
+    if not isinstance(player_names, list) or len(player_names) not in [3, 4]:
         return jsonify({"error": "A lista de jogadores é inválida."}), 400
+    if not all(isinstance(name, str) and name.strip() for name in player_names):
+        return jsonify({"error": "Preencha o nome de todos os jogadores."}), 400
+    player_names = [name.strip() for name in player_names]
+    # O placar é guardado por nome: dois iguais dividiriam a mesma pontuação
+    if len({name.casefold() for name in player_names}) < len(player_names):
+        return jsonify({"error": "Cada jogador precisa de um nome diferente."}), 400
+
+    partida_id = data.get('partida_id')
+    if partida_id is not None and not (isinstance(partida_id, str) and PARTIDA_ID.fullmatch(partida_id)):
+        return jsonify({"error": "Identificação da partida inválida."}), 400
 
     # Cria o estado inicial do jogo
     initial_state = {
@@ -101,7 +115,13 @@ def start_game():
     }
 
     # Adiciona o novo documento de partida ao Firestore
-    update_time, game_ref = db.collection('partidas').add(initial_state)
+    if partida_id:
+        game_ref = db.collection('partidas').document(partida_id)
+        if game_ref.get().exists:
+            return jsonify({"game_id": partida_id}), 200
+        game_ref.set(initial_state)
+    else:
+        _, game_ref = db.collection('partidas').add(initial_state)
     
     # --- Log de Confirmação no Terminal ---
     print("\n" + "="*60)
@@ -119,11 +139,16 @@ def calculate(game_id):
     """
     Calcula a pontuação para uma jogada.
     Recebe: dados da jogada (mesmo formato que o frontend enviava antes)
+    "jogada_id" é opcional: a mesma jogada enviada de novo não conta duas vezes.
     Retorna: estado atualizado do jogo.
     """
     try:
         scorekeeper = RauberskatScorekeeper(db, game_id)
         dados_jogada = request.get_json()
+
+        jogada_id = dados_jogada.get("jogada_id")
+        if jogada_id and any(j.get("jogada_id") == jogada_id for j in scorekeeper.game_history):
+            return jsonify(scorekeeper.game_ref.get().to_dict()), 200
         
         # 1. Calcula a pontuação da jogada
         scorekeeper.calculate_score(dados_jogada)
@@ -138,6 +163,8 @@ def calculate(game_id):
         final_state = scorekeeper.game_ref.get().to_dict()
         return jsonify(final_state), 200
 
+    except JogadaInvalida as e:
+        return jsonify({"error": str(e)}), 400
     except ValueError as e:
         return jsonify({"error": str(e)}), 404 # Jogo não encontrado
     except Exception as e:
@@ -147,10 +174,14 @@ def calculate(game_id):
 def undo(game_id):
     """
     Desfaz a última jogada.
+    "jogadas" é opcional: quantas jogadas a tela mostrava. Se já mudou, nada é desfeito.
     Retorna: estado atualizado do jogo.
     """
     try:
         scorekeeper = RauberskatScorekeeper(db, game_id)
+        vistas = (request.get_json(silent=True) or {}).get("jogadas")
+        if vistas is not None and vistas != len(scorekeeper.game_history):
+            return jsonify(scorekeeper.game_ref.get().to_dict()), 200
         if scorekeeper.undo_last_game():
             restored_state = scorekeeper.game_ref.get().to_dict()
             return jsonify(restored_state), 200
@@ -169,9 +200,11 @@ def finish(game_id):
     """
     try:
         game_ref = db.collection('partidas').document(game_id)
-        if not game_ref.get().exists:
+        game_data = game_ref.get().to_dict()
+        if not game_data:
             return jsonify({"error": "Partida não encontrada."}), 404
-        game_ref.update({"finished": True, "finished_at": datetime.now(timezone.utc)})
+        if not game_data.get("finished"):
+            game_ref.update({"finished": True, "finished_at": datetime.now(timezone.utc)})
         return jsonify(game_ref.get().to_dict()), 200
     except Exception as e:
         return jsonify({"error": f"Erro interno: {str(e)}"}), 500

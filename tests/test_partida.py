@@ -33,6 +33,12 @@ class PartidaTestCase(unittest.TestCase):
             return self.request("GET", url)
         return self.request("POST", f"{url}/{action}", body or {})
 
+    def recusa(self, url, body):
+        """Envia algo que o servidor deve recusar e devolve o código e a mensagem."""
+        with redirect_stdout(io.StringIO()):
+            response = self.client.post(url, json=body)
+        return response.status_code, (response.get_json() or {}).get("error", "")
+
     def stored(self):
         return self.db.collection("partidas").document(self.game_id)
 
@@ -137,6 +143,98 @@ class FimDeJogo(PartidaTestCase):
             response = self.client.post("/api/game/naoexiste/finish")
         self.assertEqual(404, response.status_code)
         self.assertEqual("Partida não encontrada.", (response.get_json() or {}).get("error"))
+
+
+class EnvioRepetido(PartidaTestCase):
+    """Com sinal ruim a resposta se perde e a pessoa toca de novo: nada pode valer em dobro."""
+
+    def test_mesma_jogada_enviada_de_novo_vale_uma_vez(self):
+        primeira = self.game("calculate", play("Ana", jogada_id="a1"))
+        repetida = self.game("calculate", play("Ana", jogada_id="a1"))
+        self.assertEqual(1, len(repetida["game_history"]))
+        for campo in ("scores", "dealer_index", "current_mode", "bock_rounds_played"):
+            self.assertEqual(primeira[campo], repetida[campo], campo)
+
+    def test_jogadas_iguais_com_identificacao_diferente_valem_as_duas(self):
+        self.game("calculate", play("Ana", jogada_id="a1"))
+        self.assertEqual(2, len(self.game("calculate", play("Ana", jogada_id="a2"))["game_history"]))
+
+    def test_tela_antiga_sem_identificacao_continua_funcionando(self):
+        self.game("calculate", play("Ana"))
+        self.assertEqual(2, len(self.game("calculate", play("Ana"))["game_history"]))
+
+    def test_desfazer_enviado_de_novo_desfaz_so_uma_jogada(self):
+        self.play_hands(3)
+        self.assertEqual(2, len(self.game("undo", {"jogadas": 3})["game_history"]))
+        self.assertEqual(2, len(self.game("undo", {"jogadas": 3})["game_history"]))
+
+    def test_finalizar_de_novo_mantem_o_horario(self):
+        self.game("calculate", play("Ana"))
+        primeiro = self.game("finish")["finished_at"]
+        guardado = self.stored().get().to_dict()["finished_at"]
+        self.game("finish")
+        self.assertTrue(primeiro)
+        self.assertEqual(guardado, self.stored().get().to_dict()["finished_at"])
+
+
+class IniciarPartida(PartidaTestCase):
+    ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+    def iniciar(self, **extra):
+        return self.request("POST", "/api/start_game", {"player_names": JOGADORES, **DETALHES, **extra})
+
+    def quantas(self):
+        return len(list(self.db.collection("partidas").stream()))
+
+    def test_mesmo_pedido_de_novo_nao_cria_outra_partida(self):
+        antes = self.quantas()
+        self.game_id = self.iniciar(partida_id=self.ID)["game_id"]
+        self.game("calculate", play("Ana"))
+        self.assertEqual(self.game_id, self.iniciar(partida_id=self.ID)["game_id"])
+        self.assertEqual(antes + 1, self.quantas())
+        self.assertEqual(1, len(self.game()["game_history"]))
+
+    def test_identificacao_estranha_e_recusada(self):
+        for ruim in ("a/b", "curto", 5, "x" * 65):
+            self.assertEqual(400, self.recusa("/api/start_game", {"player_names": JOGADORES, "partida_id": ruim})[0], ruim)
+
+    def test_nomes_repetidos_sao_recusados(self):
+        for nomes in (["Ana", "Ana", "Célia"], ["Ana", " ana ", "Célia"]):
+            status, erro = self.recusa("/api/start_game", {"player_names": nomes})
+            self.assertEqual(400, status)
+            self.assertIn("nome diferente", erro)
+
+    def test_nome_vazio_ou_lista_estranha_e_recusado(self):
+        for nomes in (["Ana", "  ", "Célia"], ["Ana", None, "Célia"], ["Ana", "Bruno"], "Ana", None):
+            self.assertEqual(400, self.recusa("/api/start_game", {"player_names": nomes})[0], nomes)
+
+    def test_espacos_sobrando_no_nome_sao_retirados(self):
+        self.game_id = self.iniciar(player_names=[" Ana ", "Bruno", "Célia"])["game_id"]
+        self.assertEqual(["Ana", "Bruno", "Célia"], self.game()["player_names"])
+        self.assertIn("Ana", self.game()["scores"])
+
+
+class Ramsch(PartidaTestCase):
+    def ramsch(self, **extra):
+        return {**play("Ana", "ramsch", com_sem="", pontos_ramsch="50"), **extra}
+
+    def test_no_empate_os_dois_perdem_os_pontos_inteiros(self):
+        scores = self.game("calculate", self.ramsch(houve_empate=True, empates="Célia"))["scores"]
+        self.assertEqual({"Ana": -100, "Bruno C.": 0, "Célia": -100}, scores)
+
+    def assertRecusada(self, trecho, **extra):
+        status, erro = self.recusa(f"/api/game/{self.game_id}/calculate", self.ramsch(**extra))
+        self.assertEqual(400, status, extra)
+        self.assertIn(trecho, erro)
+        self.assertEqual([], self.game()["game_history"])
+
+    def test_empate_exige_o_outro_jogador(self):
+        for outro in ("", None, "Ana", "Zeca"):
+            self.assertRecusada("empatou", houve_empate=True, empates=outro)
+
+    def test_pontos_sao_obrigatorios(self):
+        for pontos in ("", None, "0", "-5", "12,5", "121"):
+            self.assertRecusada("pontos do Ramsch", pontos_ramsch=pontos)
 
 
 if __name__ == "__main__":
