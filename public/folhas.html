@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Folhas do clube | Räuberskat</title>
+    <link rel="stylesheet" href="css/folhas.css">
+</head>
+
+<body>
+    <header class="topo">
+        <a class="voltar" href="index.html">← Marcar jogo ao vivo</a>
+        <h1>Folhas do clube</h1>
+        <nav class="abas" aria-label="Seções">
+            <button type="button" data-aba="lista">Folhas</button>
+            <button type="button" data-aba="editor">Nova folha</button>
+            <button type="button" data-aba="membros">Membros</button>
+        </nav>
+    </header>
+
+    <main>
+        <div id="recado" role="status" aria-live="polite" hidden></div>
+
+        <section id="aba-lista" hidden></section>
+
+        <section id="aba-editor" hidden>
+            <h2 id="titulo-editor">Nova folha</h2>
+
+            <div class="cartao">
+                <div class="campos">
+                    <label>Data <input type="date" id="data"></label>
+                    <label>Sede <input type="text" id="sede" list="sedes" maxlength="80" autocomplete="off"></label>
+                    <label>Mesa <select id="mesa"></select></label>
+                </div>
+                <datalist id="sedes"></datalist>
+                <div class="opcoes">
+                    <div class="grupo" id="modo" role="group" aria-label="O que digitar"></div>
+                    <div class="grupo" id="quantos" role="group" aria-label="Quantos jogadores"></div>
+                    <label class="marcar" id="linha-continuacao">
+                        <input type="checkbox" id="continuacao"> É continuação de outra folha
+                    </label>
+                </div>
+                <div id="jogadores"></div>
+            </div>
+
+            <div class="cartao" id="cartao-linhas">
+                <div class="linha cabecalho" aria-hidden="true">
+                    <span>#</span><span>Quem jogou</span><span>Jogo</span><span>Valor</span><span>Total</span><span></span>
+                </div>
+                <div id="linhas"></div>
+                <button type="button" class="secundario" id="nova-linha">+ Jogada</button>
+            </div>
+
+            <div class="rodape">
+                <div id="placar"></div>
+                <div id="faltas"></div>
+                <div class="acoes">
+                    <button type="button" class="discreto" id="descartar">Descartar</button>
+                    <button type="button" class="secundario" id="guardar">Guardar para depois</button>
+                    <button type="button" class="principal" id="gravar">Gravar</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="aba-membros" hidden></section>
+    </main>
+
+    <dialog id="janela"></dialog>
+    <script src="js/folhas.js"></script>
+</body>
+
+</html>
