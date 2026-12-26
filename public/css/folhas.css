@@ -59,6 +59,7 @@ button[aria-pressed="true"], .abas button[aria-current="page"] { background: var
 .opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 14px 0; }
 .marcar { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--texto); font-weight: 400; }
 #jogadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+#modo { margin-top: 10px; padding-left: 0; font-size: 14px; font-weight: 400; text-decoration: underline; }
 .jogador .valor { margin-top: 6px; }
 .jogador .valor input { margin: 0; }
 .jogador small { display: block; margin-top: 6px; color: var(--apagado); font-weight: 400; }

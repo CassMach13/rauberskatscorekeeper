@@ -132,7 +132,7 @@
 
     function folhaNova(base = {}) {
         return {
-            origem: 'digitada', modo: 'jogadas', data: base.data || '', sede: base.sede || '', mesa: '',
+            origem: 'digitada', modo: 'placar', data: base.data || '', sede: base.sede || '', mesa: '',
             jogadores: [jogadorVazio(), jogadorVazio(), jogadorVazio()], linhas: [linhaVazia('B')],
         };
     }
@@ -167,10 +167,7 @@
         $('mesa').value = folha.mesa;
         $('guardar').hidden = !!salva && salva.situacao === 'gravada';
         $('descartar').textContent = salva ? 'Fechar sem salvar' : 'Descartar';
-        grupo('modo', [['jogadas', 'Todas as jogadas'], ['placar', 'Só o placar final']], folha.modo, modo => {
-            folha.modo = modo;
-            mudouTudo();
-        });
+        $('modo').textContent = folha.modo === 'placar' ? 'Digitar também todas as jogadas' : 'Registrar só o placar final';
         grupo('quantos', [[3, '3 jogadores'], [4, '4 jogadores']], folha.jogadores.length, mudarQuantidade);
         $('linha-continuacao').hidden = folha.modo === 'placar';
         $('continuacao').checked = folha._continuacao;
@@ -178,6 +175,14 @@
         desenharJogadores();
         desenharLinhas();
         pintar();
+    }
+
+    async function trocarModo() {
+        const digitadas = folha.linhas.filter(l => !estaVazia(l)).length;
+        if (folha.modo === 'jogadas' && digitadas && !await perguntar('Registrar só o placar final?',
+            el('p', {}, `${digitadas} jogada(s) já digitada(s) não serão gravadas.`), [['Voltar', null], ['Só o placar', true, 'perigo']])) return;
+        folha.modo = folha.modo === 'placar' ? 'jogadas' : 'placar';
+        mudouTudo();
     }
 
     function mudouTudo() {
@@ -578,7 +583,7 @@
             mostrarAba('lista');
             await carregarFolhas();
             recado(situacao === 'gravada' ? 'Folha gravada.' : 'Folha guardada nas pendentes.', {
-                botoes: [botao('Digitar outra desta noite', () => { recado(''); editar(folhaNova(base)); mostrarAba('editor'); })],
+                botoes: [botao('Registrar outra mesa desta noite', () => { recado(''); editar(folhaNova(base)); mostrarAba('editor'); })],
             });
         } catch (e) {
             if (e.status === 409 && e.dados.repetidas) {
@@ -618,7 +623,7 @@
         const excluidas = folhas.filter(f => f.situacao === 'excluida');
         secao.replaceChildren(
             ...(folhas.length ? [] : [el('div', { class: 'cartao' },
-                el('p', {}, 'Nenhuma folha registrada ainda.'), botao('Digitar a primeira', () => abrirNova(), { class: 'principal' }))]),
+                el('p', {}, 'Nenhuma folha registrada ainda.'), botao('Registrar a primeira', () => abrirNova(), { class: 'principal' }))]),
             ...parte('pendente', 'Pendentes'), ...parte('gravada', 'Gravadas'),
             excluidas.length ? el('details', { class: 'cartao' }, el('summary', {}, `Excluídas (${excluidas.length})`),
                 ...excluidas.map(cartaoDaFolha)) : '');
@@ -634,7 +639,7 @@
                 el('p', {}, el('strong', {}, dataCurta(f.data)), ` · ${f.mesa || 'sem mesa'} · ${f.sede || 'sem sede'}`),
                 placar,
                 f.inicio_nao_registrado && el('p', { class: 'apagado' }, 'Continuação: o início não foi registrado.'),
-                !f.tem_jogadas && el('p', { class: 'apagado' }, 'Só o placar final.'),
+                f.tem_jogadas && el('p', { class: 'apagado' }, 'Com todas as jogadas.'),
                 ...f.ressalvas.map(r => el('p', { class: 'apagado' }, el('span', { class: 'selo' }, 'Ressalva'), r))),
             el('div', { class: 'botoes' },
                 excluida ? botao('Restaurar', () => restaurar(f)) : botao('Abrir', () => abrir(f)),
@@ -743,6 +748,7 @@
         if (!folha._continuacao) for (const j of folha.jogadores) j.inicial = 0;
         mudouTudo();
     });
+    $('modo').addEventListener('click', trocarModo);
     $('nova-linha').addEventListener('click', () => { irParaLinha(folha.linhas.length); pintar(); });
     $('gravar').addEventListener('click', () => salvar('gravada'));
     $('guardar').addEventListener('click', () => salvar('pendente'));
