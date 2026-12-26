@@ -3,6 +3,13 @@ import random
 import math
 import copy
 
+PONTOS_DO_BARALHO = 120
+
+
+class JogadaInvalida(ValueError):
+    """A jogada enviada está incompleta ou não faz sentido; nada deve ser gravado."""
+
+
 class RauberskatScorekeeper:
     # Modificado para integração com Firebase
     def __init__(self, db, game_id):
@@ -155,6 +162,20 @@ class RauberskatScorekeeper:
         self._save_state() # Salva o estado restaurado no DB
         return True
 
+    def validar_ramsch(self, dados):
+        """Recusa o Ramsch sem os pontos ou com um empate sem o outro jogador."""
+        pontos = str(dados.get("pontos_ramsch") or "").strip()
+        if not (pontos.isdecimal() and 1 <= int(pontos) <= PONTOS_DO_BARALHO):
+            raise JogadaInvalida(f"Digite os pontos do Ramsch, de 1 a {PONTOS_DO_BARALHO}.")
+
+        empates = dados.get("empates") or []
+        if isinstance(empates, str):
+            empates = [empates]
+        if dados.get("houve_empate") and not empates:
+            raise JogadaInvalida("Escolha o jogador que empatou.")
+        if any(j not in self.scores or j == dados.get("jogador") for j in empates):
+            raise JogadaInvalida("Quem empatou precisa ser outro jogador da mesa.")
+
     def add_empate(self, jogador_que_empatou, jogador_principal):
         self.empates.append((jogador_que_empatou, jogador_principal))
 
@@ -220,6 +241,7 @@ class RauberskatScorekeeper:
         
         # RAMSCH - Tratamento especial
         if game_name == "ramsch":           
+            self.validar_ramsch(dados)
             info = dados.get("info", {})
             skat_empurrado = info.get("skat_empurrado", 0)
             multiplicador = 2 ** skat_empurrado  # 0 → 1, 1 → 2, 2 → 4, 3 → 8
