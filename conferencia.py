@@ -5,6 +5,7 @@ Os totais escritos no papel nunca são alterados aqui. Cada linha é comparada c
 escrito antes dela, para um erro não gerar aviso em todas as seguintes.
 """
 import itertools
+import unicodedata
 from collections import Counter
 from datetime import date
 
@@ -29,6 +30,12 @@ class FolhaInvalida(ValueError):
 def rodada_da_mesa(mesa):
     """As mesas numeradas são da primeira rodada; as montadas pela colocação, da segunda."""
     return 1 if MESAS.index(mesa) < 4 else 2
+
+
+def chave(texto):
+    """Compara textos sem ligar para acento, maiúscula ou espaço sobrando."""
+    sem_acento = "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c))
+    return " ".join(sem_acento.casefold().split())
 
 
 # --- Validação -------------------------------------------------------------
@@ -123,7 +130,8 @@ def validar(dados):
         raise FolhaInvalida("A mesa precisa ter 3 ou 4 jogadores.")
     linhas = [] if modo == "placar" else _lista(dados.get("linhas", []), "Jogadas", MAX_LINHAS)
     return {
-        "origem": _opcao(dados.get("origem", "digitada"), "Origem", {"digitada", "foto"}),
+        "origem": _opcao(dados.get("origem", "digitada"), "Origem", {"digitada", "foto", "partida"}),
+        "partida_id": texto_limpo(dados.get("partida_id"), "Partida") or None,  # o jogo ao vivo de onde ela veio
         "modo": modo,
         "data": _data(dados.get("data")),
         "sede": texto_limpo(dados.get("sede"), "Sede"),

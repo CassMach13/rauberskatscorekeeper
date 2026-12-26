@@ -1,10 +1,10 @@
-"""Rotas da página "Folhas do clube": cadastro de membros e registro das folhas de papel."""
-import unicodedata
+"""Rotas da página "Folhas do clube": cadastro de membros, registro das folhas e números do ano."""
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, request
 
-from conferencia import FolhaInvalida, conferir, rodada_da_mesa, texto_limpo, validar
+from conferencia import FolhaInvalida, chave, conferir, rodada_da_mesa, texto_limpo, validar
+from numeros import anos, resumir
 
 SITUACOES_MEMBRO = {"ativo", "inativo", "visitante"}
 MAX_APELIDOS = 20
@@ -19,12 +19,6 @@ class Recusa(Exception):
         super().__init__(mensagem)
         self.status = status
         self.corpo = {"error": mensagem, **extra}
-
-
-def _chave(texto):
-    """Compara textos sem ligar para acento, maiúscula ou espaço sobrando."""
-    sem_acento = "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c))
-    return " ".join(sem_acento.casefold().split())
 
 
 def _corpo(obrigatorio=True):
@@ -47,7 +41,7 @@ def _ler_membro(dados):
     for apelido in apelidos:
         limpo = texto_limpo(apelido, "Apelido")
         if limpo:
-            unicos.setdefault(_chave(limpo), limpo)
+            unicos.setdefault(chave(limpo), limpo)
     situacao = dados.get("situacao", "ativo")
     if not isinstance(situacao, str) or situacao not in SITUACOES_MEMBRO:
         raise Recusa(400, "Situação desconhecida.")
@@ -62,6 +56,7 @@ def _resumo(doc_id, dados, nomes):
     campos = ("situacao", "data", "sede", "mesa", "rodada", "ressalvas",
               "inicio_nao_registrado", "tem_jogadas", "revisao")
     return {"id": doc_id, **{c: dados[c] for c in campos},
+            "partida_id": dados["folha"].get("partida_id"),
             "placar": _placar_com_nomes(dados["placar"], nomes)}
 
 
@@ -104,13 +99,13 @@ def criar_rotas(obter_db):
 
     def exigir_nome_livre(nome, exceto=None):
         for membro_id, membro in ler_todos("membros").items():
-            if membro_id != exceto and _chave(membro["nome"]) == _chave(nome):
+            if membro_id != exceto and chave(membro["nome"]) == chave(nome):
                 raise Recusa(409, f"Já existe um membro chamado {membro['nome']}.")
 
     @rotas.get("/membros")
     def listar_membros():
         membros = [{"id": i, **m} for i, m in ler_todos("membros").items()]
-        return jsonify(sorted(membros, key=lambda m: _chave(m["nome"])))
+        return jsonify(sorted(membros, key=lambda m: chave(m["nome"])))
 
     @rotas.post("/membros")
     def criar_membro():
@@ -159,16 +154,18 @@ def criar_rotas(obter_db):
         }, nomes
 
     def exigir_inedita(novo, nomes, confirmada, exceto=None):
-        """Avisa quando a folha parece já estar gravada: mesma mesa da noite ou mesmo placar."""
+        """Avisa quando a folha parece já estar gravada: mesma partida ao vivo, mesa da noite ou placar."""
         if confirmada is True:
             return
-        mesa = (novo["data"], _chave(novo["sede"]), novo["mesa"])
+        mesa = (novo["data"], chave(novo["sede"]), novo["mesa"])
         impressao = _impressao_do_placar(novo["placar"])
+        partida_id = novo["folha"].get("partida_id")
         repetidas = [
             _resumo(i, d, nomes) for i, d in ler_todos("resultados").items()
             if i != exceto and d["situacao"] == "gravada"
-            and ((d["data"], _chave(d["sede"]), d["mesa"]) == mesa
-                 or _impressao_do_placar(d["placar"]) == impressao)
+            and ((d["data"], chave(d["sede"]), d["mesa"]) == mesa
+                 or _impressao_do_placar(d["placar"]) == impressao
+                 or (partida_id is not None and d["folha"].get("partida_id") == partida_id))
         ]
         if repetidas:
             raise Recusa(409, "Parece que esta partida já foi gravada.", repetidas=repetidas)
@@ -248,5 +245,18 @@ def criar_rotas(obter_db):
         if atual["situacao_anterior"] == "gravada":
             exigir_inedita(atual, nomes_dos_membros(), confirmada, exceto=folha_id)
         return mudar_situacao(folha_id, ref, atual, {"situacao": atual["situacao_anterior"]})
+
+    # --- Números ---
+
+    @rotas.get("/numeros")
+    def ver_numeros():
+        """Noites e números de um ano. Sem ano, ou num ano sem folhas, mostra o mais recente."""
+        nomes = nomes_dos_membros()
+        gravadas = [_resumo(i, d, nomes) for i, d in ler_todos("resultados").items() if d["situacao"] == "gravada"]
+        disponiveis = anos(gravadas)
+        ano = request.args.get("ano")
+        if ano not in disponiveis:
+            ano = disponiveis[0] if disponiveis else None
+        return jsonify({"anos": disponiveis, "ano": ano, **resumir([f for f in gravadas if f["data"][:4] == ano])})
 
     return rotas

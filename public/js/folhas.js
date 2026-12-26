@@ -64,11 +64,11 @@
         return dados;
     }
 
-    function recado(texto, { erro = false, botoes = [] } = {}) {
+    function recado(texto, { erro = false, botoes = [], fica = false } = {}) {
         const caixa = $('recado');
         clearTimeout(sumir);
         // Sem botão nem erro, o recado sai sozinho para não cobrir a folha.
-        if (texto && !erro && !botoes.length) sumir = setTimeout(() => { caixa.hidden = true; }, 6000);
+        if (texto && !erro && !botoes.length && !fica) sumir = setTimeout(() => { caixa.hidden = true; }, 6000);
         caixa.hidden = !texto;
         caixa.className = erro ? 'erro' : '';
         caixa.replaceChildren(texto || '', botoes.length ? el('div', { class: 'botoes' }, ...botoes) : '');
@@ -94,7 +94,7 @@
     // --- Abas ---------------------------------------------------------------
 
     function mostrarAba(nome) {
-        for (const aba of ['lista', 'editor', 'membros']) $('aba-' + aba).hidden = aba !== nome;
+        for (const aba of ['lista', 'editor', 'numeros', 'membros']) $('aba-' + aba).hidden = aba !== nome;
         for (const b of document.querySelectorAll('[data-aba]')) {
             if (b.dataset.aba === nome) b.setAttribute('aria-current', 'page');
             else b.removeAttribute('aria-current');
@@ -157,8 +157,79 @@
             [['Voltar', null], ['Perder e continuar', true, 'perigo']]);
     }
 
+    // --- Folha de uma partida ao vivo ----------------------------------------
+
+    /** Compara nomes sem ligar para acento, maiúscula ou espaço sobrando, como o servidor. */
+    const chave = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().split(/\s+/).join(' ');
+
+    /** Quem é o jogador da partida no cadastro: o escolhido ao iniciar ou, se foi digitado, o de mesmo nome ou apelido. */
+    function membroDaPartida(nome, id) {
+        if (membros.some(m => m.id === id)) return id;
+        const iguais = membros.filter(m => chave(m.nome) === chave(nome));
+        const achados = iguais.length ? iguais : membros.filter(m => m.apelidos.some(a => chave(a) === chave(nome)));
+        return achados.length === 1 ? achados[0].id : null;
+    }
+
+    function folhaDaPartida(id, jogo) {
+        const [, dia, mes, ano] = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(jogo.date || '') || [];
+        const ids = jogo.membro_ids || [];
+        return {
+            ...folhaNova({ data: ano ? `${ano}-${mes}-${dia}` : '', sede: jogo.venue }),
+            origem: 'partida', partida_id: id, mesa: MESAS.includes(jogo.table) ? jogo.table : '',
+            jogadores: jogo.player_names.map((nome, i) => ({
+                ...jogadorVazio(), membro_id: membroDaPartida(nome, ids[i]), escrito: nome, final: jogo.scores[nome],
+            })),
+        };
+    }
+
+    /** Abre a folha de uma partida ao vivo já preenchida. Só grava quando a pessoa tocar em "Gravar". */
+    async function abrirPartida(id) {
+        const rascunho = lerRascunho();
+        if (rascunho && rascunho.folha.partida_id !== id && !await podeTrocar()) {
+            editar(rascunho.folha, rascunho.salva);
+            mostrarAba('editor');
+            recado('Termine esta folha primeiro. Depois abra a do jogo ao vivo:', {
+                botoes: [botao('Abrir a folha do jogo', () => abrirPartida(id))],
+            });
+            return;
+        }
+        try {
+            const jogo = await api('GET', '/game/' + encodeURIComponent(id));
+            if (!jogo.finished) throw new Error('Esta partida ainda não foi finalizada. Volte ao jogo e toque em "Finalizar Jogo".');
+            const existente = folhas.find(f => f.partida_id === id && f.situacao !== 'excluida');
+            let nova = folhaDaPartida(id, jogo), registro = null, aviso = 'Confira o resultado do jogo ao vivo e toque em "Gravar".';
+            if (existente) {
+                const r = await api('GET', '/folhas/' + existente.id);
+                const mudou = r.folha.jogadores.length !== nova.jogadores.length
+                    || r.folha.jogadores.some((j, i) => j.final !== nova.jogadores[i].final);
+                if (existente.situacao === 'gravada' && !mudou) {
+                    apagarRascunho();
+                    mostrarAba('lista');
+                    recado('Esta partida já está gravada nas folhas do clube.');
+                    return;
+                }
+                // Data, sede e mesa podem ter sido corrigidas na folha: do jogo vêm os pontos.
+                const antes = r.folha.jogadores;
+                nova = {
+                    ...nova, data: r.folha.data, sede: r.folha.sede, mesa: r.folha.mesa,
+                    jogadores: nova.jogadores.map((j, i) => (antes[i] && antes[i].escrito === j.escrito
+                        ? { ...j, membro_id: antes[i].membro_id } : j)),
+                };
+                registro = { id: r.id, revisao: r.revisao, situacao: r.situacao };
+                if (mudou) aviso = 'Esta partida já tinha uma folha, e o placar mudou. Coloquei os pontos novos: confira e toque em "Gravar".';
+            }
+            editar(nova, registro);
+            guardarRascunho();
+            mostrarAba('editor');
+            recado(aviso, { fica: true });
+        } catch (e) {
+            mostrarAba('lista');
+            recado(e.message, { erro: true, botoes: e.status === undefined || e.status === 404 ? [] : [botao('Tentar de novo', () => { recado(''); abrirPartida(id); })] });
+        }
+    }
+
     const nomeDoMembro = id => (membros.find(m => m.id === id) || {}).nome;
-    const nomeJogador = i => nomeDoMembro(folha.jogadores[i].membro_id) || `Jogador ${i + 1}`;
+    const nomeJogador = i => nomeDoMembro(folha.jogadores[i].membro_id) || folha.jogadores[i].escrito || `Jogador ${i + 1}`;
 
     function desenharEditor() {
         $('titulo-editor').textContent = salva ? (salva.situacao === 'gravada' ? 'Corrigir folha' : 'Folha pendente') : 'Nova folha';
@@ -212,6 +283,9 @@
     function desenharJogadores() {
         $('jogadores').replaceChildren(...folha.jogadores.map((jogador, i) => {
             const caixa = el('div', { class: 'jogador' }, el('label', {}, `Jogador ${i + 1}`, seletorDeMembro(jogador)));
+            if (jogador.escrito && jogador.escrito !== nomeDoMembro(jogador.membro_id)) {
+                caixa.append(el('small', {}, `No jogo ao vivo: ${jogador.escrito}`));
+            }
             if (folha.modo === 'placar') {
                 caixa.append(el('small', {}, 'Pontos finais'), campoNumero(jogador.final, `Pontos finais do jogador ${i + 1}`, v => {
                     jogador.final = v;
@@ -233,7 +307,7 @@
         const seletor = el('select', {
             onchange: async () => {
                 if (seletor.value === NOVO_MEMBRO) {
-                    const novo = await criarMembroNaHora();
+                    const novo = await criarMembroNaHora(jogador.escrito);
                     if (novo) jogador.membro_id = novo.id;
                 } else {
                     jogador.membro_id = seletor.value || null;
@@ -247,8 +321,8 @@
         return seletor;
     }
 
-    async function criarMembroNaHora() {
-        const campo = el('input', { type: 'text', maxLength: 80 });
+    async function criarMembroNaHora(nome) {
+        const campo = el('input', { type: 'text', maxLength: 80, value: nome });
         const visitante = el('input', { type: 'checkbox' });
         const ok = await perguntar('Novo membro', [
             el('label', {}, 'Nome', campo),
@@ -629,15 +703,17 @@
                 ...excluidas.map(cartaoDaFolha)) : '');
     }
 
+    /** "Ana 144 · Bruno 2 · Célia −151", com quem venceu em negrito. */
+    const nomesEPontos = placar => placar.flatMap((p, i) => [i ? ' · ' : '',
+        el(p.colocacao === 1 ? 'strong' : 'span', {}, p.nome || '?'), ' ', el('span', { class: cor(p.pontos) }, numero(p.pontos))]);
+
     function cartaoDaFolha(f) {
-        const placar = el('p', {});
-        f.placar.forEach((p, i) => placar.append(i ? ' · ' : '',
-            el(p.colocacao === 1 ? 'strong' : 'span', {}, p.nome || '?'), ' ', el('span', { class: cor(p.pontos) }, numero(p.pontos))));
         const excluida = f.situacao === 'excluida';
         return el('div', { class: 'cartao item' },
             el('div', {},
                 el('p', {}, el('strong', {}, dataCurta(f.data)), ` · ${f.mesa || 'sem mesa'} · ${f.sede || 'sem sede'}`),
-                placar,
+                el('p', {}, ...nomesEPontos(f.placar)),
+                f.partida_id && el('p', { class: 'apagado' }, 'Veio do jogo ao vivo.'),
                 f.inicio_nao_registrado && el('p', { class: 'apagado' }, 'Continuação: o início não foi registrado.'),
                 f.tem_jogadas && el('p', { class: 'apagado' }, 'Com todas as jogadas.'),
                 ...f.ressalvas.map(r => el('p', { class: 'apagado' }, el('span', { class: 'selo' }, 'Ressalva'), r))),
@@ -689,6 +765,45 @@
                     [['Voltar', null], ['Restaurar mesmo assim', true, 'principal']])) return restaurar(f, true);
             } else avisar('Não deu para restaurar', e.message);
         }
+    }
+
+    // --- Números ------------------------------------------------------------
+
+    const media = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(1).replace('.', ',');
+    const quantas = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+    async function carregarNumeros(ano = '') {
+        const secao = $('aba-numeros');
+        let r;
+        try {
+            r = await api('GET', '/numeros' + (ano ? '?ano=' + ano : ''));
+        } catch (e) {
+            secao.replaceChildren(el('div', { class: 'cartao' }, el('p', {}, e.message), botao('Tentar de novo', () => carregarNumeros(ano))));
+            return;
+        }
+        if (!r.ano) {
+            secao.replaceChildren(el('div', { class: 'cartao' },
+                el('p', {}, 'Os números aparecem aqui depois que a primeira folha for gravada.')));
+            return;
+        }
+        const mesas = r.noites.reduce((soma, n) => soma + n.mesas.length, 0);
+        secao.replaceChildren(
+            el('h2', {}, `Números de ${r.ano}`),
+            r.anos.length > 1 ? el('div', { class: 'grupo anos', role: 'group', 'aria-label': 'Ano' },
+                ...r.anos.map(a => botao(a, () => carregarNumeros(a), { 'aria-pressed': String(a === r.ano) }))) : '',
+            el('div', { class: 'cartao' },
+                el('p', {}, `${quantas(r.noites.length, 'noite', 'noites')} e ${quantas(mesas, 'mesa', 'mesas')}.`),
+                el('table', { class: 'numeros' },
+                    el('thead', {}, el('tr', {}, ...['Jogador', 'Noites', 'Mesas', 'Vitórias', 'Média'].map(t => el('th', { scope: 'col' }, t)))),
+                    el('tbody', {}, ...r.jogadores.map(j => el('tr', {},
+                        el('th', { scope: 'row' }, j.nome), ...[j.noites, j.mesas, j.vitorias].map(v => el('td', {}, String(v))),
+                        el('td', { class: cor(j.media) }, media(j.media)))))),
+                el('p', { class: 'apagado' }, 'Vitórias: mesas em que terminou em primeiro; no empate, conta para os dois. '
+                    + 'Média: pontos finais por mesa. Isto ainda não é o ranking.')),
+            el('h3', {}, 'Noites'),
+            ...r.noites.map(n => el('div', { class: 'cartao noite' },
+                el('p', {}, el('strong', {}, dataCurta(n.data)), ` · ${n.sedes.join(' e ')}`),
+                ...n.mesas.map(m => el('p', {}, el('span', { class: 'apagado' }, m.mesa + ': '), ...nomesEPontos(m.placar))))));
     }
 
     // --- Membros ------------------------------------------------------------
@@ -765,10 +880,14 @@
         if (b.dataset.aba === 'editor') { abrirNova(); return; }
         mostrarAba(b.dataset.aba);
         if (b.dataset.aba === 'lista') carregarFolhas();
+        if (b.dataset.aba === 'numeros') carregarNumeros();
     }));
 
     (async function iniciar() {
-        mostrarAba(location.hash === '#membros' ? 'membros' : 'lista');
+        const partida = new URLSearchParams(location.search).get('partida');
+        if (partida) history.replaceState(null, '', location.pathname);  // recarregar depois não reabre a mesma partida
+        const inicial = location.hash === '#membros' || location.hash === '#numeros' ? location.hash.slice(1) : 'lista';
+        mostrarAba(inicial);
         try {
             await carregarMembros();
         } catch (e) {
@@ -776,6 +895,8 @@
             return;
         }
         await carregarFolhas();
+        if (inicial === 'numeros') carregarNumeros();
+        if (partida) { await abrirPartida(partida); return; }
         const r = lerRascunho();
         if (r) {
             editar(r.folha, r.salva);

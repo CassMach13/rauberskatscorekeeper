@@ -65,6 +65,7 @@ def start_game():
     Cria uma nova partida no Firestore.
     Recebe: {"player_names": ["Nome1", ...], "date": "...", "venue": "...", ...}
     "partida_id" é opcional: repetir o pedido com o mesmo valor não cria outra partida.
+    "membro_ids" é opcional: o cadastro de cada jogador, na mesma ordem dos nomes.
     Retorna: {"game_id": "ID_DA_NOVA_PARTIDA"}
     """
     data = request.get_json()
@@ -79,6 +80,14 @@ def start_game():
     if len({name.casefold() for name in player_names}) < len(player_names):
         return jsonify({"error": "Cada jogador precisa de um nome diferente."}), 400
 
+    # Quem é cada jogador no cadastro do clube; None para quem não está nele
+    membro_ids = data.get('membro_ids', [None] * len(player_names))
+    conhecidos = [m for m in membro_ids if m is not None] if isinstance(membro_ids, list) else None
+    if (conhecidos is None or len(membro_ids) != len(player_names)
+            or not all(isinstance(m, str) and 0 < len(m) <= 80 for m in conhecidos)
+            or len(set(conhecidos)) != len(conhecidos)):
+        return jsonify({"error": "A lista de membros é inválida."}), 400
+
     partida_id = data.get('partida_id')
     if partida_id is not None and not (isinstance(partida_id, str) and PARTIDA_ID.fullmatch(partida_id)):
         return jsonify({"error": "Identificação da partida inválida."}), 400
@@ -87,6 +96,7 @@ def start_game():
     initial_state = {
         "player_names": player_names,
         "num_players": len(player_names),
+        "membro_ids": membro_ids,
         "scores": {name: 0 for name in player_names},
         "current_mode": "Bock",
         "dealer_index": 0,
