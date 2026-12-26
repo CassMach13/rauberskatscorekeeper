@@ -108,6 +108,16 @@ button[aria-pressed="true"], .abas button[aria-current="page"] { background: var
 .selo { display: inline-block; margin-right: 6px; padding: 1px 8px; font-size: 13px; color: #1d1d1d; background: var(--amarelo); border-radius: 10px; }
 summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
 
+/* Números do ano */
+.anos { margin-bottom: 10px; }
+.numeros { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.numeros th, .numeros td { padding: 9px 6px; text-align: right; border-bottom: 1px solid #3a3a3a; }
+.numeros thead th { font-size: 13px; color: var(--apagado); }
+.numeros th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
+.numeros th:last-child, .numeros td:last-child { padding-right: 0; white-space: nowrap; }
+.cartao > p:first-child { margin-top: 0; }
+.noite p { margin: 4px 0; }
+
 #recado { position: sticky; top: 8px; z-index: 5; padding: 12px 14px; margin-bottom: 12px; background: #12351d; border: 1px solid var(--verde); border-radius: 8px; }
 #recado.erro { background: #41161a; border-color: var(--vermelho); }
 #recado .botoes { margin-top: 8px; }
@@ -115,6 +125,10 @@ summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
 dialog { max-width: 460px; width: calc(100% - 24px); padding: 18px; color: var(--texto); background: #1c1c1c; border: 1px solid #666; border-radius: 10px; }
 dialog::backdrop { background: rgba(0, 0, 0, .65); }
 dialog .acoes { justify-content: flex-end; margin-top: 16px; }
+
+@media (max-width: 480px) {
+    .abas button { flex: 1 1 auto; padding: 8px 6px; font-size: 15px; }
+}
 
 @media (max-width: 860px) {
     /* Cada jogada em três linhas: quem, jogo e números; "+" e "×" ficam sob o número da jogada. */

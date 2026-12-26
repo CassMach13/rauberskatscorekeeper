@@ -45,6 +45,10 @@ document.addEventListener('DOMContentLoaded', function () {
         window.location.href = window.location.pathname;
     });
     exportBtn.addEventListener('click', exportResults);
+    document.getElementById('folha-btn').addEventListener('click', () => {
+        // A folha abre preenchida para conferir; nada é gravado antes de tocar em "Gravar" lá
+        window.location.href = `folhas.html?partida=${encodeURIComponent(currentGameId)}`;
+    });
 
     // Retomar jogos anteriores
     document.getElementById('resume-game-btn').addEventListener('click', () => openGame(currentGameId));
@@ -145,6 +149,7 @@ document.addEventListener('DOMContentLoaded', function () {
         fetchAndRenderGameState(existingGameId);
     } else {
         console.log("App initialized - No active game");
+        oferecerCadastro();
     }
 });
 
@@ -179,28 +184,68 @@ async function chamar(caminho, corpo) {
 }
 
 
+// --- Jogadores do cadastro do clube ---
+
+const OUTRO_NOME = '+outro';
+let membros = [];
+
+/** Troca os campos de nome por listas do cadastro. Sem cadastro ou sem internet, os nomes são digitados. */
+async function oferecerCadastro() {
+    const campos = [1, 2, 3, 4].map(n => document.getElementById(`player${n}`));
+    let digitou = false;
+    campos.forEach(campo => campo.addEventListener('input', () => { digitou = true; }));
+    try {
+        membros = (await chamar('/api/membros')).filter(m => m.situacao !== 'inativo');
+    } catch (e) {
+        return;
+    }
+    if (!membros.length || digitou) return;
+
+    campos.forEach((campo, i) => {
+        const lista = document.createElement('select');
+        lista.id = `membro${i + 1}`;
+        lista.setAttribute('aria-label', `Jogador ${i + 1}`);
+        lista.add(new Option('Escolha...', ''));
+        membros.forEach(m => lista.add(new Option(m.situacao === 'visitante' ? `${m.nome} (visitante)` : m.nome, m.id)));
+        lista.add(new Option('Outro nome...', OUTRO_NOME));
+        const mostrarCampo = () => {
+            campo.value = '';
+            campo.style.display = lista.value === OUTRO_NOME ? 'block' : 'none';
+        };
+        lista.addEventListener('change', () => {
+            mostrarCampo();
+            if (lista.value === OUTRO_NOME) campo.focus();
+        });
+        campo.placeholder = 'Digite o nome';
+        campo.style.marginTop = '6px';
+        campo.before(lista);
+        mostrarCampo();
+    });
+}
+
+function jogadorEscolhido(n) {
+    const lista = document.getElementById(`membro${n}`);
+    const membro = lista && membros.find(m => m.id === lista.value);
+    return membro ? { nome: membro.nome, id: membro.id }
+        : { nome: document.getElementById(`player${n}`).value.trim(), id: null };
+}
+
+
 // --- Actions ---
 
 async function startGame() {
     console.log("Starting game...");
     const numPlayers = parseInt(document.getElementById('num-players').value, 10);
-    let playerNames = [
-        document.getElementById('player1').value.trim(),
-        document.getElementById('player2').value.trim(),
-        document.getElementById('player3').value.trim()
-    ];
+    const jogadores = [1, 2, 3, 4].slice(0, numPlayers).map(jogadorEscolhido);
 
-    if (numPlayers === 4) {
-        playerNames.push(document.getElementById('player4').value.trim());
-    }
-
-    if (playerNames.some(name => name === '')) {
-        showMessage('Por favor, preencha o nome de todos os jogadores.', 'error');
+    if (jogadores.some(j => j.nome === '')) {
+        showMessage('Falta escolher ou preencher o nome de um jogador.', 'error');
         return;
     }
 
     const gameDetails = {
-        player_names: playerNames,
+        player_names: jogadores.map(j => j.nome),
+        membro_ids: jogadores.map(j => j.id),
         date: document.getElementById('game-date').value,
         venue: document.getElementById('game-venue').value,
         table: document.getElementById('game-table').value,

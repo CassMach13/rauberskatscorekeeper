@@ -208,6 +208,21 @@ class IniciarPartida(PartidaTestCase):
         for nomes in (["Ana", "  ", "Célia"], ["Ana", None, "Célia"], ["Ana", "Bruno"], "Ana", None):
             self.assertEqual(400, self.recusa("/api/start_game", {"player_names": nomes})[0], nomes)
 
+    def test_guarda_quem_e_cada_jogador_no_cadastro_ate_o_fim(self):
+        ids = ["m1", None, "m3"]
+        self.game_id = self.iniciar(membro_ids=ids)["game_id"]
+        self.game("calculate", play("Ana"))
+        self.game("undo")
+        self.assertEqual(ids, self.game("finish")["membro_ids"])
+
+    def test_sem_cadastro_a_partida_comeca_do_mesmo_jeito(self):
+        self.assertEqual([None, None, None], self.game()["membro_ids"])
+
+    def test_lista_estranha_do_cadastro_e_recusada(self):
+        for ruim in (["m1"], "abc", ["m1", 2, None], ["m1", "x" * 81, None], ["m1", "m1", None]):
+            status, _ = self.recusa("/api/start_game", {"player_names": JOGADORES, "membro_ids": ruim})
+            self.assertEqual(400, status, ruim)
+
     def test_espacos_sobrando_no_nome_sao_retirados(self):
         self.game_id = self.iniciar(player_names=[" Ana ", "Bruno", "Célia"])["game_id"]
         self.assertEqual(["Ana", "Bruno", "Célia"], self.game()["player_names"])

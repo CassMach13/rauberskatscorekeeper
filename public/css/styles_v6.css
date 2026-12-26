@@ -12,7 +12,8 @@ body {
     background-attachment: fixed;
     background-size: cover;
     height: 100vh;
-    overflow: hidden; 
+    overflow-x: hidden;
+    overflow-y: auto; /* só o jogo aberto (game-active) fica preso à altura da tela */
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -190,7 +191,6 @@ th.rank-other .player-rank, th.rank-other .header-name { color: #57606f; opacity
     #scoreboard td:first-child { font-size: 0.8rem; }
     #last-play-log { font-size: 14px; }
     #last-play-log > div { white-space: pre-wrap !important; }
-    .setup-grid { grid-template-columns: 1fr; }
 }
 /* Fixo na tela: durante o jogo o fim da página fica fora de vista */
 #message {
@@ -225,6 +225,7 @@ button.btn-secondary:hover { background-color: #5a6268; }
 #setup-recent-games { margin-top: 15px; }
 #setup-screen { max-width: 500px; margin: 0 auto; }
 .setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 15px; }
+@media (max-width: 700px) { .setup-grid { grid-template-columns: 1fr; } }
 .setup-subgrid { display: flex; gap: 10px; }
 #setup-screen .form-group { margin-bottom: 8px; }
 #setup-screen label { margin-bottom: 2px; font-size: 0.9rem; color: #ccc; }
