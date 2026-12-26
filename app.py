@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import firebase_admin
 from firebase_admin import credentials, firestore
 from flask import Flask, request, jsonify
+from folhas_api import criar_rotas
 from rauberskat_backend_oficial import RauberskatScorekeeper
 from flask_cors import CORS
 
@@ -45,8 +46,12 @@ except Exception as e:
 app = Flask(__name__)
 
 # --- Configuração do CORS ---
-# Isso permite que requisições de qualquer origem acessem sua API.
-CORS(app, resources={r"/api/*": {"origins": "*"}})
+# Isso permite que requisições de qualquer origem acessem a API do jogo ao vivo.
+# As rotas de membros e folhas ficam de fora: só a própria página do clube as usa.
+CORS(app, resources={r"/api/(start_game|game/.*)": {"origins": "*"}})
+
+# --- Folhas do clube (membros e folhas de papel) ---
+app.register_blueprint(criar_rotas(lambda: db))
 
 # --- Rotas da API ---
 # A rota '/' (index) foi removida pois o Vercel servirá o index.html da pasta public automaticamente.

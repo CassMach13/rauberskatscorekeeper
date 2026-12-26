@@ -1,0 +1,145 @@
+/* Página "Folhas do clube": mesmo clima escuro do app ao vivo, com rolagem normal e pensada para o celular. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+
+:root {
+    color-scheme: dark;
+    --fundo: rgba(20, 20, 20, 0.95);
+    --campo: #2b2b2b;
+    --borda: #505050;
+    --texto: #f0f0f0;
+    --apagado: #b4b4b4;
+    --azul: #0d6efd;
+    --verde: #2ecc71;
+    --vermelho: #ff7b6e;
+    --amarelo: #ffc107;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    font: 16px/1.45 'Inter', sans-serif;
+    color: var(--texto);
+    background: #14251a url('../Fundo Skat.jpeg') center / cover fixed no-repeat;
+}
+
+.topo, main { max-width: 1080px; margin: 0 auto; padding: 12px; }
+.topo { padding-bottom: 0; }
+.voltar { color: var(--texto); font-size: 14px; }
+h1 { margin: 6px 0 10px; font-size: 26px; text-shadow: 0 2px 4px rgba(0, 0, 0, .6); }
+h2 { margin: 0 0 10px; font-size: 20px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+h3 { margin: 18px 0 8px; font-size: 16px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+
+.cartao { background: var(--fundo); border: 1px solid #444; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+
+/* Campos e botões */
+label { display: block; font-size: 14px; font-weight: 600; color: var(--apagado); }
+input, select {
+    width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 10px; font: inherit;
+    color: var(--texto); background: var(--campo); border: 1px solid var(--borda); border-radius: 6px;
+}
+input.invalido { border-color: var(--vermelho); }
+input[type="checkbox"] { width: 20px; min-height: 20px; margin: 0; }
+button {
+    min-height: 44px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer;
+    color: var(--texto); background: var(--campo); border: 1px solid var(--borda); border-radius: 6px;
+}
+button:hover { border-color: #8a8a8a; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.principal { background: #1e7e34; border-color: #1e7e34; }
+button.perigo { background: #b52a37; border-color: #b52a37; }
+button.discreto { background: none; border-color: transparent; color: var(--apagado); }
+button[aria-pressed="true"], .abas button[aria-current="page"] { background: var(--azul); border-color: var(--azul); color: #fff; }
+:focus-visible { outline: 3px solid #8ab8ff; outline-offset: 1px; }
+
+.abas, .grupo, .acoes, .botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 14px 0; }
+.marcar { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--texto); font-weight: 400; }
+#jogadores { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.jogador .valor { margin-top: 6px; }
+.jogador .valor input { margin: 0; }
+.jogador small { display: block; margin-top: 6px; color: var(--apagado); font-weight: 400; }
+
+/* Jogadas */
+.linha {
+    display: grid; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #3a3a3a;
+    grid-template-columns: 28px minmax(0, 1fr) 222px 132px 132px 92px;
+}
+.linha.cabecalho { border: 0; padding: 0 0 6px; font-size: 13px; color: var(--apagado); }
+.linha .tipos { flex-wrap: nowrap; }
+.linha .numero { color: var(--apagado); font-variant-numeric: tabular-nums; }
+.linha button { padding: 8px 10px; }
+.linha input { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.linha.pendente { box-shadow: inset 4px 0 0 var(--amarelo); margin-left: -10px; padding-left: 10px; }
+.valor { display: flex; gap: 4px; min-width: 0; }
+.valor input { min-width: 0; }
+.valor button { flex: none; width: 44px; padding: 0; }
+.totais { display: grid; gap: 4px; }
+.totais small { display: block; color: var(--apagado); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.botoes.lado { flex-wrap: nowrap; }
+.botoes.lado button { width: 44px; padding: 0; }
+.aviso { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 14px; color: var(--apagado); }
+.aviso.bloqueia { color: var(--amarelo); }
+#nova-linha { margin-top: 10px; }
+
+/* Rodapé com o placar, sempre à vista */
+.rodape {
+    position: sticky; bottom: 0; margin-top: 12px; padding: 12px 14px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    background: rgba(12, 12, 12, .98); border: 1px solid #555; border-radius: 8px 8px 0 0;
+}
+#placar { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 22px; font-variant-numeric: tabular-nums; }
+#placar strong { font-size: 19px; }
+#placar small { color: var(--apagado); }
+.positivo { color: var(--verde); }
+.negativo { color: var(--vermelho); }
+#faltas { flex: 1 1 280px; font-size: 14px; color: var(--amarelo); }
+#faltas .so-informa { color: var(--apagado); }
+.rodape .acoes { justify-content: flex-end; margin-left: auto; }
+
+/* Lista de folhas e membros */
+.item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.item p { margin: 2px 0; }
+.item .apagado, .apagado { color: var(--apagado); font-size: 14px; }
+.selo { display: inline-block; margin-right: 6px; padding: 1px 8px; font-size: 13px; color: #1d1d1d; background: var(--amarelo); border-radius: 10px; }
+summary { cursor: pointer; min-height: 44px; padding: 10px 0; }
+
+#recado { position: sticky; top: 8px; z-index: 5; padding: 12px 14px; margin-bottom: 12px; background: #12351d; border: 1px solid var(--verde); border-radius: 8px; }
+#recado.erro { background: #41161a; border-color: var(--vermelho); }
+#recado .botoes { margin-top: 8px; }
+
+dialog { max-width: 460px; width: calc(100% - 24px); padding: 18px; color: var(--texto); background: #1c1c1c; border: 1px solid #666; border-radius: 10px; }
+dialog::backdrop { background: rgba(0, 0, 0, .65); }
+dialog .acoes { justify-content: flex-end; margin-top: 16px; }
+
+@media (max-width: 860px) {
+    /* Cada jogada em três linhas: quem, jogo e números; "+" e "×" ficam sob o número da jogada. */
+    .linha { grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr); }
+    .linha.cabecalho { display: none; }
+    .linha .numero { grid-area: 1 / 1; text-align: center; }
+    .linha .quem { grid-area: 1 / 2 / auto / -1; }
+    .linha .tipos { grid-area: 2 / 2 / auto / -1; }
+    .linha .tipos button { flex: 1; }
+    .linha .valor { grid-area: 3 / 2; }
+    .linha .totais { grid-area: 3 / 3; }
+    .linha .totais .valor { grid-area: auto; }
+    .linha .lado { display: contents; }
+    .linha .lado button { width: 44px; padding: 0; background: none; border-color: transparent; color: var(--apagado); }
+    .linha .lado button:first-child { grid-area: 2 / 1; }
+    .linha .lado button:last-child { grid-area: 3 / 1; }
+
+    /* Só o placar fica preso embaixo, para sobrar tela quando o teclado abre. */
+    .rodape { display: contents; }
+    #placar {
+        position: sticky; bottom: 0; z-index: 2; width: auto; margin: 0 -12px; padding: 8px 14px; gap: 2px 14px; font-size: 14px;
+        background: rgba(12, 12, 12, .98); border-top: 1px solid #555;
+    }
+    #placar strong { font-size: 16px; }
+    #faltas { background: rgba(12, 12, 12, .98); margin: 0 -12px; padding: 10px 14px; }
+    #faltas:empty { display: none; }
+    .rodape .acoes { margin: 0 -12px; padding: 10px 14px; background: rgba(12, 12, 12, .98); }
+    .rodape .acoes button { flex: 1 1 auto; padding: 8px; }
+}

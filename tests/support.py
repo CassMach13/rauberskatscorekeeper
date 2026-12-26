@@ -32,8 +32,9 @@ class DocumentTooLarge(Exception):
 
 
 class FakeSnapshot:
-    def __init__(self, saved):
+    def __init__(self, saved, doc_id=None):
         self._saved = saved
+        self.id = doc_id
 
     @property
     def exists(self):
@@ -55,7 +56,7 @@ class FakeDocument:
         self._store[self.id] = pickle.dumps(data)  # cópia isolada, como num banco real
 
     def get(self):
-        return FakeSnapshot(self._store.get(self.id))
+        return FakeSnapshot(self._store.get(self.id), self.id)
 
     def set(self, data):
         self._write(data)
@@ -78,6 +79,9 @@ class FakeCollection:
         ref = self.document(next(self._ids))
         ref.set(data)
         return None, ref
+
+    def stream(self):
+        return iter([FakeSnapshot(saved, doc_id) for doc_id, saved in self._store.items()])
 
 
 class FakeDb:
